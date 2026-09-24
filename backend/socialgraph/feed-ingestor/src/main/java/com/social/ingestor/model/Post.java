@@ -18,6 +18,7 @@ public class Post {
   private long timestamp;
 
   public Long getId() { return id; }
+  public void setId(Long id) { this.id = id; }
   public String getAuthorId() { return authorId; }
   public String getContent() { return content; }
   public long getTimestamp() { return timestamp; }
