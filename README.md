@@ -3,6 +3,8 @@
 
 # SocialGraph – Real-Time Personalized Social Feed Ranking Engine
 
+[![CI](https://github.com/Sumit-22/Social-Graph/actions/workflows/ci.yml/badge.svg)](https://github.com/Sumit-22/Social-Graph/actions/workflows/ci.yml) [![Docker](https://github.com/Sumit-22/Social-Graph/actions/workflows/docker.yml/badge.svg)](https://github.com/Sumit-22/Social-Graph/actions/workflows/docker.yml) [![Security](https://github.com/Sumit-22/Social-Graph/actions/workflows/security.yml/badge.svg)](https://github.com/Sumit-22/Social-Graph/actions/workflows/security.yml) [![Benchmark](https://github.com/Sumit-22/Social-Graph/actions/workflows/benchmark.yml/badge.svg)](https://github.com/Sumit-22/Social-Graph/actions/workflows/benchmark.yml)
+
 A production-grade, microservices-based system that delivers real-time, personalized social feeds using graph relationships, event-driven processing, and low-latency caching.
 
 ---
