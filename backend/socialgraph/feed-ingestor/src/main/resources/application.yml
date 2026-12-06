@@ -3,22 +3,25 @@ server:
 
 spring:
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
 
   datasource:
-    url: jdbc:postgresql://localhost:5432/socialdb
-    username: pguser
-    password: pgpass
+    url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/socialdb}
+    username: ${POSTGRES_USER:pguser}
+    password: ${POSTGRES_PASSWORD:pgpass}
   jpa:
     hibernate:
       ddl-auto: update
 
+# Shared by all services; required, at least 64 bytes (HS512).
 jwt:
-  secret: your-super-secret-key-change-in-production-min-32-chars-long
-  expiration: 86400000
+  secret: ${JWT_SECRET:}
+
+cors:
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:8080}
 
 rate-limit:
   requests-per-minute: 100

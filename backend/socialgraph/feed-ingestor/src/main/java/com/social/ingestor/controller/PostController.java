@@ -36,4 +36,13 @@ public class PostController {
     return postRepository.findById(id).map(ResponseEntity::ok)
         .orElse(ResponseEntity.notFound().build());
   }
+
+  /** Batch lookup so feed-api can hydrate a whole feed page with one call and one SQL IN query. */
+  @GetMapping("/batch")
+  public ResponseEntity<java.util.List<Post>> getBatch(@RequestParam java.util.List<Long> ids) {
+    if (ids.size() > 100) {
+      return ResponseEntity.badRequest().build();
+    }
+    return ResponseEntity.ok(postRepository.findAllById(ids));
+  }
 }

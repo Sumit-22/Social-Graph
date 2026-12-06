@@ -9,7 +9,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-// Use MockitoExtension instead of SpringBootTest for Unit Tests
+/** Plain unit test: properties are injected directly, no Spring context. */
 @ExtendWith(MockitoExtension.class)
 public class JwtTokenProviderTest {
 
@@ -18,7 +18,6 @@ public class JwtTokenProviderTest {
 
     @BeforeEach
     public void setUp() {
-        // We inject the properties manually so we don't need the Spring Context
         ReflectionTestUtils.setField(jwtTokenProvider, "jwtSecret",
                 "this-is-a-very-long-secret-key-for-testing-purposes-that-meets-hs512-requirements-of-64-bytes-at-least");
         ReflectionTestUtils.setField(jwtTokenProvider, "jwtExpirationInMs", 3600000L);
@@ -51,5 +50,19 @@ public class JwtTokenProviderTest {
 
         assertNotNull(refreshToken);
         assertTrue(jwtTokenProvider.validateToken(refreshToken));
+    }
+
+    @Test
+    public void testMissingOrShortSecretFailsFast() {
+        ReflectionTestUtils.setField(jwtTokenProvider, "jwtSecret", "");
+        assertThrows(IllegalStateException.class, jwtTokenProvider::validateSecret);
+
+        ReflectionTestUtils.setField(jwtTokenProvider, "jwtSecret", "too-short-for-hs512");
+        assertThrows(IllegalStateException.class, jwtTokenProvider::validateSecret);
+    }
+
+    @Test
+    public void testLongEnoughSecretPassesValidation() {
+        assertDoesNotThrow(jwtTokenProvider::validateSecret);
     }
 }

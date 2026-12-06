@@ -34,7 +34,6 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         if (bucket.tryConsume(1)) {
             filterChain.doFilter(request, response);
         } else {
-            // FIX: Using Spring's HttpStatus to avoid Jakarta version conflicts
             response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
             response.setContentType("application/json");
             response.getWriter().write("{\"error\": \"Rate limit exceeded\"}");
@@ -43,8 +42,6 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 
     private Bucket createNewBucket() {
         Bandwidth limit = Bandwidth.classic(requestsPerMinute, Refill.intervally(requestsPerMinute, Duration.ofMinutes(1)));
-
-        // FIX: 'Bucket4j.builder()' is deprecated/removed. Use 'Bucket.builder()'
         return Bucket.builder()
                 .addLimit(limit)
                 .build();

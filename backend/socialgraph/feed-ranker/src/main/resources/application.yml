@@ -3,7 +3,7 @@ server:
 
 spring:
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
       group-id: feed-ranker-group
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
@@ -12,12 +12,22 @@ spring:
         spring.json.trusted.packages: "*"
   data:
     redis:
-      host: localhost
-      port: 6379
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
 
-jwt:
-  secret: your-super-secret-key-change-in-production-min-32-chars-long
-  expiration: 86400000
+services:
+  user-service:
+    url: ${USER_SERVICE_URL:http://localhost:8080}
+
+# Feed score = post time in hours + affinity-boost-hours * affinity (0..1).
+# Affinity: 0.5 for a mutual follow + up to 0.5 for accounts both follow (full at the saturation count).
+# Authors with more followers than this are not fanned out on write; feed-api pulls their posts on read.
+fanout:
+  celebrity-threshold: ${FANOUT_CELEBRITY_THRESHOLD:10000}
+
+ranking:
+  affinity-boost-hours: ${RANKING_AFFINITY_BOOST_HOURS:12}
+  shared-following-saturation: ${RANKING_SHARED_FOLLOWING_SATURATION:10}
 
 logging:
   level:

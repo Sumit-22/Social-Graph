@@ -20,6 +20,9 @@ public interface FollowRepository extends Neo4jRepository<FollowNode, Long> {
   @Query("MATCH (u:UserNode {username: $username})<-[:FOLLOWS]-(f:UserNode) RETURN f.username")
   List<String> findFollowers(String username);
 
+  @Query("MATCH (u:UserNode {username: $username})<-[:FOLLOWS]-(f:UserNode) RETURN count(f)")
+  long countFollowers(String username);
+
   @Query("MATCH (u:UserNode {username: $username})-[:FOLLOWS]->(v:UserNode) RETURN v.username")
   List<String> findFollowing(String username);
 
