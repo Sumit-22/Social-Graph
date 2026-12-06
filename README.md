@@ -178,6 +178,20 @@ done
 
 Or run the full benchmark end to end: `bash load-tests/simple/run-benchmark.sh`.
 
+### Tests
+
+```bash
+cd backend/socialgraph/feed-ranker && mvn test   # same for each service
+```
+
+| Kind | Where | What it checks |
+|---|---|---|
+| Unit | all services | JWT, auth and post controllers, ranking formula, feed merge logic |
+| Integration ([Testcontainers](https://testcontainers.com/)) | `feed-ranker` `PostToFeedIntegrationTest` | A post event on a **real Kafka** reaches **real Redis**: pushed into each follower's feed with their own affinity score, or stored once for a big author |
+| Integration (Testcontainers) | `feed-api` `FeedServiceRedisIntegrationTest` | Reading a feed from **real Redis**: score order, pagination, merging big-author posts, following-list cache |
+
+Integration tests need Docker; without it they are skipped. CI runs them on every push.
+
 ### Configuration
 
 All settings come from environment variables; see [`backend/socialgraph/.env.example`](backend/socialgraph/.env.example).
@@ -222,7 +236,7 @@ Swagger UI: `http://localhost:8080/swagger-ui.html` (user-service), `http://loca
 - [ ] **Service-to-service auth:** internal read endpoints are open; replace with a service token or mTLS.
 - [ ] **Rate limiter** keys on client IP or the `X-User-Id` header, which a client can set; key it on the JWT subject instead.
 - [ ] **Feed access:** feed-api checks that the caller is authenticated, but not that `userId` is the caller.
-- [ ] **Tests:** unit tests only; add a Testcontainers integration test for the post → feed flow.
+- [x] **Tests:** Testcontainers integration tests for the post → feed flow (real Kafka + Redis).
 - [ ] **Observability:** no API gateway, distributed tracing, or log aggregation yet.
 
 ## Repository layout
