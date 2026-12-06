@@ -1,251 +1,198 @@
-
----
-
-# SocialGraph – Real-Time Personalized Social Feed Ranking Engine
+# SocialGraph – Real-Time Social Feed Engine
 
 [![CI](https://github.com/Sumit-22/Social-Graph/actions/workflows/ci.yml/badge.svg)](https://github.com/Sumit-22/Social-Graph/actions/workflows/ci.yml) [![Docker](https://github.com/Sumit-22/Social-Graph/actions/workflows/docker.yml/badge.svg)](https://github.com/Sumit-22/Social-Graph/actions/workflows/docker.yml) [![Security](https://github.com/Sumit-22/Social-Graph/actions/workflows/security.yml/badge.svg)](https://github.com/Sumit-22/Social-Graph/actions/workflows/security.yml) [![Benchmark](https://github.com/Sumit-22/Social-Graph/actions/workflows/benchmark.yml/badge.svg)](https://github.com/Sumit-22/Social-Graph/actions/workflows/benchmark.yml)
 
-A production-grade, microservices-based system that delivers real-time, personalized social feeds using graph relationships, event-driven processing, and low-latency caching.
+An event-driven backend for a social feed, built as four Spring Boot microservices.
+Users follow each other (graph in **Neo4j**), publish posts (stored in **PostgreSQL**, announced on **Kafka**),
+and a ranker fans each post out into every follower's feed (a **Redis** sorted set), which the feed API serves.
 
----
-
-## Project Overview
-
-**SocialGraph** models the backend of a modern social platform.
-Users follow each other, create posts, and receive a ranked feed computed asynchronously using Kafka, Redis, and Neo4j.
-
-The system is designed for **scale, low latency, resilience, and observability**, similar to real-world social media backends.
-
----
-
-## Core Capabilities
-
-* Real-time post ingestion via Kafka
-* Graph-based social relationships (Neo4j)
-* Personalized feed ranking (recency + affinity)
-* Sub-100ms feed delivery using Redis
-* JWT-based authentication
-* Horizontally scalable microservices
-* Production-grade monitoring and tracing
-
----
 ## 🎥 Demo Video
 
-📺 **Project Walkthrough & Live Demo**  
-[▶️ Watch on YouTube](https://youtu.be/zzM7nepLgx4)
-
-## High-Level Architecture
-
-```mermaid
-graph TB
-    Client --> API["API Gateway"]
-    API --> US["User Service"]
-    API --> FI["Feed Ingestor"]
-    API --> FA["Feed API"]
-
-    FI --> Kafka
-    Kafka --> FR["Feed Ranker"]
-
-    US --> Neo4j
-    FI --> Postgres
-    FR --> Redis
-    FR --> Neo4j
-    FA --> Redis
-    FA --> Postgres
-```
+📺 **Project Walkthrough & Live Demo** – [▶️ Watch on YouTube](https://youtu.be/zzM7nepLgx4)
 
 ---
 
-## Microservices Overview
+## Architecture
 
-### User Service
-
-* Authentication (JWT)
-* User profiles
-* Follow / unfollow users
-* Social graph persistence in Neo4j
-
-### Feed Ingestor
-
-* Post creation
-* Stores posts in PostgreSQL
-* Publishes `PostCreatedEvent` to Kafka
-
-### Feed Ranker
-
-* Consumes Kafka events
-* Fetches followers from Neo4j
-* Computes ranking score
-* Updates Redis sorted sets
-
-### Feed API
-
-* Fetches ranked feeds from Redis
-* Enriches posts from PostgreSQL
-* Returns paginated feed
-
----
-
-## Data Flow (End-to-End)
-
-```mermaid
-sequenceDiagram
-    participant Client
-    participant UserSvc
-    participant FeedIngest
-    participant Kafka
-    participant FeedRanker
-    participant Redis
-    participant Postgres
-    participant Neo4j
-    participant FeedAPI
-
-    Client->>UserSvc: Login / Follow
-    UserSvc->>Postgres: Validate user
-    UserSvc->>Neo4j: Store follow relation
-
-    Client->>FeedIngest: Create Post
-    FeedIngest->>Postgres: Save post
-    FeedIngest->>Kafka: Publish PostCreatedEvent
-
-    Kafka->>FeedRanker: Consume event
-    FeedRanker->>Neo4j: Fetch followers
-    FeedRanker->>Redis: Update ranked feeds
-
-    Client->>FeedAPI: Get feed
-    FeedAPI->>Redis: Fetch ranked post IDs
-    FeedAPI->>Postgres: Fetch post details
-    FeedAPI-->>Client: Ranked feed response
-```
-
----
-
-## Feed Ranking Logic
-
-```mermaid
-graph TD
-    A["PostCreatedEvent"]
-    B["Fetch Followers"]
-    C["Compute Recency"]
-    D["Compute Affinity"]
-    E["Final Score"]
-    F["Store in Redis ZSET"]
-
-    A --> B
-    B --> C
-    B --> D
-    C --> E
-    D --> E
-    E --> F
-```
-
-**Scoring Formula**
-
-```
-finalScore = 0.6 × affinityScore + 0.4 × recencyScore
-```
-
----
-
-## Request–Response Flow (Feed Retrieval)
+Clients call each service directly (there is no API gateway).
 
 ```mermaid
 graph LR
-    A["GET /feed"]
-    B["Feed Controller"]
-    C["Redis Lookup"]
-    D{"Cache Hit?"}
-    E["Return Cached Feed"]
-    F["Fetch Post Details"]
-    G["Build Response"]
+    Client -->|register / login / follow| US["user-service :8080"]
+    Client -->|create post| FI["feed-ingestor :8090"]
+    Client -->|read feed| FA["feed-api :8081"]
 
-    A --> B --> C --> D
-    D -->|Yes| E --> G
-    D -->|No| F --> G
+    US --> PG[(PostgreSQL<br/>users)]
+    US --> N4J[(Neo4j<br/>follow graph)]
+
+    FI --> PG2[(PostgreSQL<br/>posts)]
+    FI -->|PostCreatedEvent| K{{Kafka<br/>post-created}}
+
+    K --> FR["feed-ranker :8100"]
+    FR -->|GET followers| US
+    FR -->|ZADD feed:user| R[(Redis<br/>sorted sets)]
+
+    FA -->|ZREVRANGE feed:user| R
+    FA -->|GET /post/batch| FI
 ```
 
----
+| Service | Responsibility | Storage |
+|---|---|---|
+| **user-service** | Register/login (JWT, BCrypt), follow, follower/following lookups, per-client rate limiting | PostgreSQL (users), Neo4j (`FOLLOWS` graph) |
+| **feed-ingestor** | Create posts, publish `PostCreatedEvent` to Kafka, batch post lookup | PostgreSQL (posts) |
+| **feed-ranker** | Consume events, fetch the author's followers, score the post, write it into each follower's feed | Redis |
+| **feed-api** | Read a user's ranked post IDs from Redis, hydrate them with one batch call, return a paginated feed | – |
 
-## Functional Requirements (Short)
-
-* User registration & login
-* JWT authentication
-* Follow / unfollow users
-* Create text posts
-* Personalized feed generation
-* Pagination support
-
----
-
-## Non-Functional Requirements (Short)
-
-### Performance
-
-* Feed retrieval < **100ms (P99)**
-* Redis reads < **5ms**
-
-### Scalability
-
-* Horizontally scalable microservices
-* Asynchronous event processing
-
-### Reliability
-
-* Retry with backoff
-* Dead-letter topics
-* Idempotent consumers
-
-### Security
-
-* JWT authentication
-* BCrypt password hashing
-* Rate limiting
-
-### Observability
-
-* Metrics: Prometheus
-* Dashboards: Grafana
-* Tracing: Jaeger
-* Logs: ELK Stack
-
----
-
-## Tech Stack (Summary)
-
-* **Backend**: Java 17, Spring Boot 3
-* **Databases**: PostgreSQL, Neo4j
-* **Cache**: Redis
-* **Messaging**: Kafka
-* **Observability**: Prometheus, Grafana, Jaeger, ELK
-* **DevOps**: Docker, Docker Compose, GitHub Actions
-
----
-
-## Deployment Model
+### Post → feed flow
 
 ```mermaid
-graph TB
-    subgraph Docker
-        UserSvc
-        FeedIngest
-        FeedRanker
-        FeedAPI
-        Kafka
-        Redis
-        Postgres
-        Neo4j
-    end
+sequenceDiagram
+    participant C as Client
+    participant FI as feed-ingestor
+    participant K as Kafka
+    participant FR as feed-ranker
+    participant US as user-service
+    participant R as Redis
+    participant FA as feed-api
+
+    C->>FI: POST /post/create
+    FI->>FI: save post (PostgreSQL)
+    FI->>K: PostCreatedEvent
+    K->>FR: consume (one consumer thread per partition, up to 3)
+    FR->>US: GET /users/{author}/followers (Neo4j)
+    FR->>R: pipelined ZADD + trim, for every follower
+    C->>FA: GET /feed?userId=bob
+    FA->>R: ZREVRANGE feed:bob
+    FA->>FI: GET /post/batch?ids=...
+    FA-->>C: ranked posts
 ```
 
+### Ranking
+
+```
+score = 0.6 × affinity + 0.4 × recency        recency = 1 − age / 24h  (floored at 0)
+```
+
+> **Current state:** `affinity` is a constant (`0.5`), so feeds are effectively ordered by recency.
+> A real per-follower affinity signal is on the roadmap below.
+
+Each feed keeps the newest **100** entries (`ZREMRANGEBYRANK`). Re-adding the same post is idempotent (ZSET member).
+
 ---
 
-## Why This Project Matters
+## Performance
 
-* Real-world event-driven architecture
-* Graph-based personalization
-* Cache-first read optimization
-* Production-grade observability
-* Strong system design interview signal
+Measured with the bundled load generator ([`load-tests/simple/LoadGen.java`](backend/socialgraph/load-tests/simple/LoadGen.java))
+on one laptop (8 cores, 8 GB RAM, every service and database on the same machine), against a seeded graph of
+**5,000 users / ~199k follow edges**. Full method and raw numbers: [STRESS_TEST_REPORT.md](STRESS_TEST_REPORT.md).
+
+| Area | Before | After | Change | What changed |
+|---|---|---|---|---|
+| Feed fan-out (Kafka → Redis) | 13.3 posts/s | **87 posts/s** (~3.5k feed writes/s) | **6.5×** | Redis pipelining + 3 Kafka partitions |
+| `GET /feed` throughput (20 users) | 117 req/s | **314 req/s** | **2.7×** | Batch post hydration instead of N+1 HTTP calls |
+| `GET /feed` p99 latency | 527 ms | **210 ms** | **−60%** | same |
+| Follower lookup (Neo4j) | 363 req/s, p99 128 ms | **504 req/s, p99 78 ms** | +39% / −39% | Index on `UserNode.username` |
+| Feed peak (50 users) | – | **854 req/s**, p99 184 ms | 0% errors | |
+| Overall | 185k+ requests, up to 200 concurrent users | | **0 failed requests** | |
+
+The same benchmark runs in CI on every push to `main` ([benchmark.yml](.github/workflows/benchmark.yml));
+each run publishes its results table in the GitHub Actions job summary.
 
 ---
 
+## Reliability
+
+- **Kafka retries + dead-letter topic:** `@RetryableTopic` makes up to 3 attempts per event with exponential backoff, then routes it to `post-created-dlt`.
+- **Circuit breaker + retry** (Resilience4j) around the follower lookup from feed-ranker to user-service.
+- **Offset commits** after each processed batch, so a restart resumes instead of replaying the topic.
+- **Bounded feeds:** each feed is capped at 100 entries, so Redis memory per user is bounded.
+
+## Security
+
+- JWT (HS512) on all non-public endpoints; passwords hashed with BCrypt.
+- Rate limiting in user-service: 100 requests/minute per client (Bucket4j).
+- Read-only endpoints used between services (`GET /users/*/followers`, `GET /post/*`) are open; see limitations.
+
+## Observability
+
+- Spring Boot Actuator health and metrics on every service.
+- Prometheus metrics endpoint (`/actuator/prometheus`) on user-service and feed-ranker; `monitoring/prometheus.yml` has scrape targets.
+- Prometheus and Grafana containers are in `docker-compose.yml`; no Grafana dashboards are bundled yet.
+
+## CI/CD (GitHub Actions)
+
+| Workflow | What it does |
+|---|---|
+| [CI – Build & Test](.github/workflows/ci.yml) | Builds and tests the 4 services in parallel on Linux, then builds on Windows and macOS |
+| [Docker Images](.github/workflows/docker.yml) | Builds 4 images; pushes to GitHub Container Registry from `main` |
+| [Security Scan](.github/workflows/security.yml) | Trivy dependency scan + CodeQL, on push and weekly |
+| [Performance Benchmark](.github/workflows/benchmark.yml) | Starts the full stack on the runner, seeds the graph, runs the load tests |
+
+---
+
+## Run it locally
+
+Requirements: Docker, Java 17, Maven.
+
+```bash
+cd backend/socialgraph
+
+# 1. Infrastructure
+docker compose up -d zookeeper kafka redis postgres neo4j
+
+# 2. Build
+for s in user-service feed-ingestor feed-ranker feed-api; do (cd $s && mvn -q -DskipTests package); done
+
+# 3. Start the services (all four must share one JWT secret, at least 64 characters)
+export JWT_SECRET=change-me-to-a-random-string-of-at-least-64-characters-for-hs512-signing!!
+export SPRING_DATA_REDIS_HOST=localhost
+for s in user-service feed-ingestor feed-ranker feed-api; do
+  java -jar $s/target/$s-0.0.1.jar &
+done
+```
+
+Or run the full benchmark end to end: `bash load-tests/simple/run-benchmark.sh`.
+
+### API
+
+| Method | Endpoint | Service | Auth |
+|---|---|---|---|
+| POST | `/auth/register`, `/auth/login` | user-service | – |
+| POST | `/users/{from}/follow/{to}` | user-service | JWT |
+| GET | `/users/{username}/followers`, `/following` | user-service | – |
+| POST | `/post/create` | feed-ingestor | JWT |
+| GET | `/post/{id}`, `/post/batch?ids=1,2,3` | feed-ingestor | – |
+| GET | `/feed?userId={username}&page=1&limit=10` | feed-api | JWT |
+
+Swagger UI: `http://localhost:8080/swagger-ui.html` (user-service), `http://localhost:8081/swagger-ui.html` (feed-api).
+
+---
+
+## Known limitations & roadmap
+
+- [ ] **Affinity score** is a constant; replace it with a real per-follower signal (interactions).
+- [ ] **Celebrity problem:** fan-out-on-write costs O(followers) per post. Plan: hybrid fan-out (pull-on-read for authors above a follower threshold).
+- [ ] **Configuration:** service URLs are hardcoded to `localhost` and JWT secrets live in `application.yml`; move them to environment variables.
+- [ ] **Service-to-service auth:** internal read endpoints are open; replace with a service token or mTLS.
+- [ ] **Rate limiter** keys on client IP or the `X-User-Id` header, which a client can set; key it on the JWT subject instead.
+- [ ] **Feed access:** feed-api checks that the caller is authenticated, but not that `userId` is the caller.
+- [ ] **Tests:** unit tests only; add a Testcontainers integration test for the post → feed flow.
+- [ ] **Observability:** no API gateway, distributed tracing, or log aggregation yet.
+
+## Repository layout
+
+```
+backend/socialgraph/
+  user-service/  feed-ingestor/  feed-ranker/  feed-api/   Spring Boot services
+  load-tests/simple/      LoadGen.java + run-benchmark.sh
+  load-tests/             Gatling simulation
+  monitoring/             Prometheus config
+  docker-compose.yml      Kafka, ZooKeeper, Redis, PostgreSQL, Neo4j, Prometheus, Grafana
+app/, lib/, scripts/      Next.js helper page and sample-data generator (public/data)
+STRESS_TEST_REPORT.md     Load-test method, results and findings
+```
+
+## Tech stack
+
+Java 17 · Spring Boot 3.3 · Spring Kafka · Spring Data JPA / Neo4j / Redis · Resilience4j · Bucket4j · JJWT ·
+Kafka · Redis 7 · PostgreSQL 15 · Neo4j 5 · Docker Compose · GitHub Actions · Prometheus

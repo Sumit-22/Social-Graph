@@ -1,313 +1,122 @@
 # Docker Setup & Troubleshooting Guide
 
-## Quick Start
+The 4 Spring Boot services run on the host (`java -jar`); Docker Compose runs the infrastructure.
+All commands below run from `backend/socialgraph`. For the full walkthrough see [COMPLETE_SETUP_GUIDE.md](COMPLETE_SETUP_GUIDE.md).
 
-### 1. Start Infrastructure
-\`\`\`bash
-cd backend/socialgraphai
-chmod +x scripts/startup.sh
-./scripts/startup.sh
-\`\`\`
+## What's in `docker-compose.yml`
 
-This will:
-- Stop any existing containers
-- Start Zookeeper (waits for health check)
-- Start Kafka (waits for Zookeeper to be healthy)
-- Start Redis, Postgres, Neo4j
-- Start Prometheus, Grafana, Jaeger, ELK Stack
+| Container | Port(s) | Needed by the services? | Notes |
+|---|---|---|---|
+| zookeeper | 2181 | yes (Kafka) | |
+| kafka | 9092 | yes | Advertises `localhost:9092`, so services on the host connect to `localhost:9092` |
+| redis | 6379 | yes | `maxmemory 2gb`, `allkeys-lru`, AOF on |
+| postgres | 5432 | yes | `pguser` / `pgpass`, database `socialdb` |
+| neo4j | 7474 (browser), 7687 (bolt) | yes | `neo4j` / `neo4jpass` |
+| prometheus | 9090 | no | Scrape config in `monitoring/prometheus.yml` |
+| grafana | 3001 | no | `admin` / `admin`, no dashboards bundled |
+| jaeger | 16686 | no | Services do not export traces yet |
+| elasticsearch, kibana | 9200, 5601 | no | Services do not ship logs yet |
 
-### 2. Start Spring Boot Services (in separate terminals)
+## Quick start
 
-**Terminal 1 - User Service:**
-\`\`\`bash
-cd backend/socialgraphai/user-service
-mvn spring-boot:run
-\`\`\`
+```bash
+# Infrastructure the services need
+docker compose up -d zookeeper kafka redis postgres neo4j
 
-**Terminal 2 - Feed Ingestor:**
-\`\`\`bash
-cd backend/socialgraphai/feed-ingestor
-mvn spring-boot:run
-\`\`\`
+# Or everything, including the optional observability containers
+bash scripts/startup.sh
 
-**Terminal 3 - Feed Ranker:**
-\`\`\`bash
-cd backend/socialgraphai/feed-ranker
-mvn spring-boot:run
-\`\`\`
+# Check
+bash scripts/health-check.sh
+```
 
-**Terminal 4 - Feed API:**
-\`\`\`bash
-cd backend/socialgraphai/feed-api
-mvn spring-boot:run
-\`\`\`
+Then start the services with a shared JWT secret and the Redis host override:
 
-### 3. Verify Everything is Running
-\`\`\`bash
-chmod +x scripts/health-check.sh
-./scripts/health-check.sh
-\`\`\`
+```bash
+export JWT_SECRET=change-me-to-a-random-string-of-at-least-64-characters-for-hs512-signing!!
+export SPRING_DATA_REDIS_HOST=localhost
+for s in user-service feed-ingestor feed-ranker feed-api; do
+  java -jar $s/target/$s-0.0.1.jar &
+done
+```
+
+## Ports reference
+
+| Service | Port | URL |
+|---|---|---|
+| user-service | 8080 | http://localhost:8080/swagger-ui.html |
+| feed-api | 8081 | http://localhost:8081/swagger-ui.html |
+| feed-ingestor | 8090 | http://localhost:8090/actuator/health |
+| feed-ranker | 8100 | http://localhost:8100/actuator/health |
+| Neo4j Browser | 7474 | http://localhost:7474 |
+| Prometheus | 9090 | http://localhost:9090 |
+| Grafana | 3001 | http://localhost:3001 |
 
 ---
 
 ## Troubleshooting
 
-### Issue: Kafka crashes with "Kafka server is still starting up, cannot shut down!"
+### Kafka exits right after start ("still starting up, cannot shut down")
+ZooKeeper wasn't ready yet. Restart them in order:
+```bash
+docker compose up -d zookeeper
+docker compose logs -f zookeeper      # wait until it's serving
+docker compose up -d kafka
+```
 
-**Root Cause:** Zookeeper is not ready when Kafka tries to connect.
+### "Connection refused" to Kafka from a service
+Services run on the host, and the broker advertises `localhost:9092`, so `spring.kafka.bootstrap-servers: localhost:9092`
+(the default in every `application.yml`) is correct. Use `kafka:9092` only if you run the services inside the compose network.
 
-**Solution:**
-\`\`\`bash
-# 1. Clean up everything
-docker-compose down -v
+### Port already allocated (5432, 6379, ...)
+Another container or a local install is using it.
+```bash
+docker ps --format '{{.Names}} {{.Ports}}'   # find the container
+# Windows: netstat -ano | findstr :5432      macOS/Linux: lsof -i :5432
+```
+Stop the other one, or remap the port in `docker-compose.yml` (e.g. `"5440:5432"`) and set
+`SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5440/socialdb` for user-service and feed-ingestor.
 
-# 2. Wait 10 seconds
-sleep 10
+### `FATAL: invalid value for parameter "TimeZone": "Asia/Calcutta"`
+The JVM's default zone ID is rejected by the postgres:15 image. Run Java with `-Duser.timezone=Asia/Kolkata`
+(or set `JAVA_TOOL_OPTIONS=-Duser.timezone=Asia/Kolkata`).
 
-# 3. Start only Zookeeper first
-docker-compose up -d zookeeper
+### Postgres / Redis / Neo4j checks
+```bash
+docker compose exec postgres psql -U pguser -d socialdb -c "select count(*) from posts"
+docker compose exec redis redis-cli ping
+docker compose exec neo4j cypher-shell -u neo4j -p neo4jpass "MATCH (n:UserNode) RETURN count(n)"
+```
 
-# 4. Wait for Zookeeper to be healthy (check logs)
-docker-compose logs -f zookeeper
+### Prometheus shows targets as DOWN
+`monitoring/prometheus.yml` points at `localhost:808x`, which inside the Prometheus container is the container itself.
+For services running on the host, change the targets to `host.docker.internal:8080` etc. Only user-service and
+feed-ranker include the Prometheus registry, so only they expose `/actuator/prometheus`.
 
-# 5. Once healthy, start Kafka
-docker-compose up -d kafka
+### Docker Desktop (Windows) fails with "Inference manager ... dockerInference: The file cannot be accessed by the system"
+Quit Docker Desktop, rename `%LOCALAPPDATA%\Docker\run` to `run.old`, start Docker again. No factory reset needed.
 
-# 6. Check Kafka logs
-docker-compose logs -f kafka
-\`\`\`
-
-### Issue: "Connection refused" when connecting to Kafka from Spring Boot
-
-**Root Cause:** Services are using `localhost:9092` but Kafka is in a Docker network.
-
-**Solution:** Services should connect to `kafka:9092` (Docker DNS name), not `localhost:9092`.
-
-Check your `application.yml`:
-\`\`\`yaml
-spring:
-  kafka:
-    bootstrap-servers: kafka:9092  # NOT localhost:9092
-\`\`\`
-
-### Issue: Postgres connection refused
-
-**Solution:**
-\`\`\`bash
-# Check if Postgres is running
-docker-compose ps postgres
-
-# Check Postgres logs
-docker-compose logs postgres
-
-# Verify connection
-psql -h localhost -U pguser -d socialdb -c "SELECT 1"
-\`\`\`
-
-### Issue: Redis connection refused
-
-**Solution:**
-\`\`\`bash
-# Check if Redis is running
-docker-compose ps redis
-
-# Test Redis connection
-redis-cli -p 6379 ping
-# Should return: PONG
-\`\`\`
-
-### Issue: Neo4j not responding
-
-**Solution:**
-\`\`\`bash
-# Check Neo4j logs
-docker-compose logs neo4j
-
-# Access Neo4j Browser
-# http://localhost:7474
-# Username: neo4j
-# Password: neo4jpass
-\`\`\`
-
-### Issue: Out of memory errors
-
-**Solution:** Increase Docker memory limits:
-1. Open Docker Desktop → Settings → Resources
-2. Increase Memory to at least 8GB
-3. Increase Swap to 2GB
-4. Restart Docker
-
-### Issue: Port already in use
-
-**Solution:**
-\`\`\`bash
-# Find what's using the port (example: 9092)
-lsof -i :9092
-
-# Kill the process
-kill -9 <PID>
-
-# Or change the port in docker-compose.yml
-\`\`\`
+### Out of memory
+Docker Desktop → Settings → Resources → give it at least 4 GB (Neo4j alone is configured for up to 1.5 GB).
 
 ---
 
-## Service Ports Reference
+## Useful commands
 
-| Service | Port | URL |
-|---------|------|-----|
-| Zookeeper | 2181 | - |
-| Kafka | 9092 | - |
-| Redis | 6379 | - |
-| Postgres | 5432 | - |
-| Neo4j | 7474/7687 | http://localhost:7474 |
-| Prometheus | 9090 | http://localhost:9090 |
-| Grafana | 3001 | http://localhost:3001 |
-| Jaeger | 16686 | http://localhost:16686 |
-| Elasticsearch | 9200 | http://localhost:9200 |
-| Kibana | 5601 | http://localhost:5601 |
-| User Service | 8080 | http://localhost:8080 |
-| Feed API | 8081 | http://localhost:8081 |
-| Feed Ingestor | 8090 | http://localhost:8090 |
-| Feed Ranker | 8100 | http://localhost:8100 |
+```bash
+docker compose ps                                  # status
+docker compose logs -f kafka                       # follow one container's logs
+docker compose restart kafka                       # restart one container
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic post-created
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group feed-ranker-group
+docker stats                                       # resource usage
+docker compose down                                # stop
+docker compose down -v                             # stop and delete all data
+```
 
----
-
-## Useful Docker Commands
-
-\`\`\`bash
-# View all running containers
-docker-compose ps
-
-# View logs for a specific service
-docker-compose logs -f kafka
-
-# View logs for all services
-docker-compose logs -f
-
-# Stop all services
-docker-compose down
-
-# Stop and remove volumes (clean slate)
-docker-compose down -v
-
-# Restart a specific service
-docker-compose restart kafka
-
-# Execute command in container
-docker-compose exec kafka kafka-topics.sh --list --bootstrap-server localhost:9092
-
-# View resource usage
-docker stats
-\`\`\`
-
----
-
-## Testing the Full Flow
-
-Once all services are running:
-
-### 1. Create Users
-\`\`\`bash
-curl -X POST http://localhost:8080/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"username":"alice","password":"password123"}'
-
-curl -X POST http://localhost:8080/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"username":"bob","password":"password123"}'
-\`\`\`
-
-### 2. Login and Get JWT Token
-\`\`\`bash
-curl -X POST http://localhost:8080/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"alice","password":"password123"}'
-\`\`\`
-
-Response:
-\`\`\`json
-{
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "userId": "alice-uuid"
-}
-\`\`\`
-
-### 3. Create Follow Relationship
-\`\`\`bash
-curl -X POST http://localhost:8080/users/alice/follow/bob \
-  -H "Authorization: Bearer <TOKEN>"
-\`\`\`
-
-### 4. Create a Post
-\`\`\`bash
-curl -X POST http://localhost:8090/post/create \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <TOKEN>" \
-  -d '{"authorId":"bob","content":"Hello World!"}'
-\`\`\`
-
-### 5. Fetch Personalized Feed
-\`\`\`bash
-curl -X GET "http://localhost:8081/feed?userId=alice&limit=10" \
-  -H "Authorization: Bearer <TOKEN>"
-\`\`\`
-
----
-
-## Monitoring
-
-### Prometheus
-- URL: http://localhost:9090
-- Query metrics: `http_requests_total`, `kafka_consumer_lag`, `redis_connected_clients`
-
-### Grafana
-- URL: http://localhost:3001
-- Username: admin
-- Password: admin
-- Add Prometheus as data source: http://prometheus:9090
-
-### Jaeger
-- URL: http://localhost:16686
-- View distributed traces across services
-
-### Kibana
-- URL: http://localhost:5601
-- View centralized logs from all services
-
----
-
-## Performance Tuning
-
-### Kafka
-- Batch size: 16KB (default)
-- Compression: snappy
-- Replication factor: 1 (for dev), 3 (for prod)
-
-### Redis
-- Max memory: 2GB
-- Eviction policy: allkeys-lru
-- Persistence: AOF enabled
-
-### Postgres
-- Max connections: 200
-- Shared buffers: 256MB
-- Effective cache size: 1GB
-
-### Neo4j
-- Heap size: 512MB - 1GB
-- Page cache: 512MB
-
----
-
-## Cleanup
-
-\`\`\`bash
-# Stop all services
-docker-compose down
-
-# Remove all volumes (WARNING: deletes data)
-docker-compose down -v
-
-# Remove all images
-docker-compose down --rmi all
+The `post-created` topic is auto-created with **1 partition**, which limits feed-ranker to one consumer.
+Create it with 3 partitions before the first post for parallel ranking:
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 \
+  --create --if-not-exists --topic post-created --partitions 3 --replication-factor 1
+```
