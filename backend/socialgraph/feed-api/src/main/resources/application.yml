@@ -10,6 +10,12 @@ spring:
 services:
   feed-ingestor:
     url: ${FEED_INGESTOR_URL:http://localhost:8090}
+  user-service:
+    url: ${USER_SERVICE_URL:http://localhost:8080}
+
+# How long a reader's following list is cached in Redis (used to pull posts from big authors).
+feed:
+  following-cache-seconds: ${FEED_FOLLOWING_CACHE_SECONDS:60}
 
 # Shared by all services; required, at least 64 bytes (HS512).
 jwt:

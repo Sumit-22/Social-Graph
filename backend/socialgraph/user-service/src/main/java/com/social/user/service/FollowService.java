@@ -49,6 +49,13 @@ public class FollowService {
     return followRepository.findFollowers(username);
   }
 
+  public long followerCount(String username) {
+    if (username == null || username.isBlank()) {
+      throw new IllegalArgumentException("Username cannot be null or empty");
+    }
+    return followRepository.countFollowers(username);
+  }
+
   public List<String> followingOf(String username) {
     if (username == null || username.isBlank()) {
       throw new IllegalArgumentException("Username cannot be null or empty");

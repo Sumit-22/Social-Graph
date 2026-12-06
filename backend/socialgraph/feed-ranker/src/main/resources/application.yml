@@ -21,6 +21,10 @@ services:
 
 # Feed score = post time in hours + affinity-boost-hours * affinity (0..1).
 # Affinity: 0.5 for a mutual follow + up to 0.5 for accounts both follow (full at the saturation count).
+# Authors with more followers than this are not fanned out on write; feed-api pulls their posts on read.
+fanout:
+  celebrity-threshold: ${FANOUT_CELEBRITY_THRESHOLD:10000}
+
 ranking:
   affinity-boost-hours: ${RANKING_AFFINITY_BOOST_HOURS:12}
   shared-following-saturation: ${RANKING_SHARED_FOLLOWING_SATURATION:10}

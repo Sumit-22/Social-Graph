@@ -161,6 +161,11 @@ Score = post ka time (hours mein) + affinity boost (max 12 hours). Agar alice bh
 (mutual follow) ya dono same logon ko follow karte hain, to alice ki posts bob ki feed mein upar aayengi.
 Dekhna ho: `curl localhost:8080/users/alice/followers/affinity`
 
+**Bade authors (celebrity):** jinke followers `FANOUT_CELEBRITY_THRESHOLD` (default 10000) se zyada hain,
+unki post har follower ki feed mein nahi likhi jaati. Post ek hi baar `posts:{author}` mein jaati hai, aur
+feed-api padhte waqt use feed mein mila deta hai. Local test ke liye feed-ranker ko chhota threshold do:
+`export FANOUT_CELEBRITY_THRESHOLD=2`
+
 ---
 
 ## Step 6: Useful UIs

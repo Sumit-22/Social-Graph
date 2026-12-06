@@ -6,7 +6,7 @@ Four Spring Boot services plus the infrastructure they need:
 |---|---|---|---|
 | user-service | 8080 | Auth (JWT), follow graph, follower lookups | PostgreSQL, Neo4j |
 | feed-ingestor | 8090 | Create posts, publish to Kafka, batch post lookup | PostgreSQL |
-| feed-ranker | 8100 | Consume post events, fan out into followers' feeds | Redis |
+| feed-ranker | 8100 | Consume post events, fan out into followers' feeds (big authors: stored once, pulled on read) | Redis |
 | feed-api | 8081 | Serve ranked feeds from Redis, hydrated from feed-ingestor | – |
 
 ## Quick start (from this folder)

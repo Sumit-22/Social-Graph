@@ -51,7 +51,7 @@ public class SecurityConfig {
                              ).permitAll()
                         // read-only graph lookups called service-to-service by feed-ranker
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
-                             "/users/*/followers", "/users/*/followers/affinity",
+                             "/users/*/followers", "/users/*/followers/affinity", "/users/*/followers/count",
                              "/users/*/following").permitAll()
                         .anyRequest().authenticated()
                 )

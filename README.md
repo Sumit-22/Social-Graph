@@ -40,8 +40,8 @@ graph LR
 |---|---|---|
 | **user-service** | Register/login (JWT, BCrypt), follow, follower/following lookups, per-client rate limiting | PostgreSQL (users), Neo4j (`FOLLOWS` graph) |
 | **feed-ingestor** | Create posts, publish `PostCreatedEvent` to Kafka, batch post lookup | PostgreSQL (posts) |
-| **feed-ranker** | Consume events, fetch the author's followers with affinity signals, score the post per follower, write it into each follower's feed | Redis |
-| **feed-api** | Read a user's ranked post IDs from Redis, hydrate them with one batch call, return a paginated feed | – |
+| **feed-ranker** | Consume events; for normal authors, score the post per follower and write it into each follower's feed; for big authors, store it once for pull on read | Redis |
+| **feed-api** | Read a user's ranked post IDs from Redis, merge in posts from big authors they follow, hydrate them with one batch call, return a paginated feed | – |
 
 ### Post → feed flow
 
@@ -59,10 +59,15 @@ sequenceDiagram
     FI->>FI: save post (PostgreSQL)
     FI->>K: PostCreatedEvent
     K->>FR: consume (one consumer thread per partition, up to 3)
-    FR->>US: GET /users/{author}/followers/affinity (Neo4j)
-    FR->>R: pipelined ZADD (per-follower score) + trim
+    FR->>US: GET /users/{author}/followers/count
+    alt followers <= threshold (push)
+        FR->>US: GET /users/{author}/followers/affinity (Neo4j)
+        FR->>R: pipelined ZADD feed:{follower} (per-follower score) + trim
+    else followers > threshold (pull)
+        FR->>R: ZADD posts:{author} + SADD celebrities
+    end
     C->>FA: GET /feed?userId=bob
-    FA->>R: ZREVRANGE feed:bob
+    FA->>R: ZREVRANGE feed:bob (+ posts:{big author} for big authors bob follows)
     FA->>FI: GET /post/batch?ids=...
     FA-->>C: ranked posts
 ```
@@ -83,6 +88,21 @@ of an author's followers in one Cypher query (`GET /users/{author}/followers/aff
 - Both numbers are configurable: `RANKING_AFFINITY_BOOST_HOURS` (12) and `RANKING_SHARED_FOLLOWING_SATURATION` (10).
 
 Each feed keeps its **100** highest-scored entries (`ZREMRANGEBYRANK`). Re-adding the same post is idempotent (ZSET member).
+
+### Hybrid fan-out (big authors)
+
+Pushing a post into every follower's feed costs one write per follower. For an author with millions of
+followers that is too slow, so feed-ranker switches mode by follower count:
+
+| Author | On post (feed-ranker) | On read (feed-api) |
+|---|---|---|
+| ≤ `FANOUT_CELEBRITY_THRESHOLD` followers (default 10,000) | **Push:** write into each follower's `feed:{follower}` | read `feed:{reader}` |
+| > threshold | **Pull:** write once into `posts:{author}`, add author to `celebrities` | also read `posts:{author}` for each big author the reader follows, merge by score |
+
+- Writes per post for a big author drop from O(followers) to **O(1)**.
+- If the reader follows no big author (or none exist), a read is still a single `ZREVRANGE`.
+- The reader's following list is cached in Redis for `FEED_FOLLOWING_CACHE_SECONDS` (60s). If user-service is down, feed-api serves the push feed only.
+- Pulled posts get no affinity boost, because one score is shared by all followers.
 
 ---
 
@@ -170,8 +190,10 @@ Only `JWT_SECRET` is required. The rest default to the local Docker setup above.
 | `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` | user-service | `bolt://localhost:7687`, `neo4j`, `neo4jpass` |
 | `KAFKA_BOOTSTRAP_SERVERS` | feed-ingestor, feed-ranker | `localhost:9092` |
 | `REDIS_HOST`, `REDIS_PORT` | feed-ranker, feed-api | `localhost`, `6379` |
-| `USER_SERVICE_URL` | feed-ranker | `http://localhost:8080` |
+| `USER_SERVICE_URL` | feed-ranker, feed-api | `http://localhost:8080` |
 | `RANKING_AFFINITY_BOOST_HOURS`, `RANKING_SHARED_FOLLOWING_SATURATION` | feed-ranker | `12`, `10` |
+| `FANOUT_CELEBRITY_THRESHOLD` | feed-ranker | `10000` |
+| `FEED_FOLLOWING_CACHE_SECONDS` | feed-api | `60` |
 | `FEED_INGESTOR_URL` | feed-api | `http://localhost:8090` |
 | `CORS_ALLOWED_ORIGINS` | user-service, feed-ingestor, feed-api | `http://localhost:3000,http://localhost:8080` |
 
@@ -182,7 +204,7 @@ Only `JWT_SECRET` is required. The rest default to the local Docker setup above.
 | POST | `/auth/register`, `/auth/login` | user-service | – |
 | POST | `/users/{from}/follow/{to}` | user-service | JWT |
 | GET | `/users/{username}/followers`, `/following` | user-service | – |
-| GET | `/users/{username}/followers/affinity` (used by feed-ranker) | user-service | – |
+| GET | `/users/{username}/followers/affinity`, `/followers/count` (used by feed-ranker) | user-service | – |
 | POST | `/post/create` | feed-ingestor | JWT |
 | GET | `/post/{id}`, `/post/batch?ids=1,2,3` | feed-ingestor | – |
 | GET | `/feed?userId={username}&page=1&limit=10` | feed-api | JWT |
@@ -195,7 +217,7 @@ Swagger UI: `http://localhost:8080/swagger-ui.html` (user-service), `http://loca
 
 - [x] **Affinity score:** per-follower, from the follow graph (mutual follow + shared following).
 - [ ] **Interaction signals:** add likes/replies to affinity once the app records them.
-- [ ] **Celebrity problem:** fan-out-on-write costs O(followers) per post. Plan: hybrid fan-out (pull-on-read for authors above a follower threshold).
+- [x] **Celebrity problem:** hybrid fan-out; authors above a follower threshold are pulled on read instead of pushed.
 - [x] **Configuration:** service URLs, credentials and the JWT secret come from environment variables; one shared secret, checked at startup.
 - [ ] **Service-to-service auth:** internal read endpoints are open; replace with a service token or mTLS.
 - [ ] **Rate limiter** keys on client IP or the `X-User-Id` header, which a client can set; key it on the JWT subject instead.

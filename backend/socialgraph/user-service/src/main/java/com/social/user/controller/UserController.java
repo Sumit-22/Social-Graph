@@ -46,6 +46,12 @@ public class UserController {
     return ResponseEntity.ok(followService.followersOf(username));
   }
 
+  /** Number of followers; feed-ranker uses it to pick push or pull fan-out. */
+  @GetMapping("/{username}/followers/count")
+  public ResponseEntity<Long> followerCount(@PathVariable String username) {
+    return ResponseEntity.ok(followService.followerCount(username));
+  }
+
   /** Followers plus affinity signals (mutual follow, shared following); used by feed-ranker. */
   @GetMapping("/{username}/followers/affinity")
   public ResponseEntity<List<FollowerAffinity>> followersWithAffinity(@PathVariable String username) {
