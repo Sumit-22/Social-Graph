@@ -28,7 +28,6 @@ public class JwtTokenProvider {
 
     public String generateToken(String userId, String username) {
         return Jwts.builder()
-                // FIX: Added 'set' prefix for 0.11.x compatibility
                 .setSubject(userId)
                 .claim("username", username)
                 .setIssuedAt(new Date())
@@ -39,7 +38,6 @@ public class JwtTokenProvider {
 
     public String generateRefreshToken(String userId) {
         return Jwts.builder()
-                // FIX: Added 'set' prefix here too
                 .setSubject(userId)
                 .setIssuedAt(new Date())
                 .setExpiration(new Date(System.currentTimeMillis() + refreshExpirationInMs))

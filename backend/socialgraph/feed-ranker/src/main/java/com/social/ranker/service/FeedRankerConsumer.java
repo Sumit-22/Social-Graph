@@ -16,7 +16,6 @@ import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.client.RestClientException;
-// FIX: Added the correct import from spring-retry
 import org.springframework.retry.annotation.Backoff;
 
 import java.util.List;
@@ -37,7 +36,7 @@ public class FeedRankerConsumer {
         this.rest = rest;
     }
 
-    // FIX: Used the correct @Backoff annotation (imported from spring-retry)
+    // Up to 3 attempts (1s, then 2s backoff) via retry topics; after that the event goes to post-created-dlt.
     @RetryableTopic(
             attempts = "3",
             backoff = @Backoff(delay = 1000, multiplier = 2.0),

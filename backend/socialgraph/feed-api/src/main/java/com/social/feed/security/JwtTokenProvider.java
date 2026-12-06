@@ -1,6 +1,5 @@
 package com.social.feed.security;
 
-import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
@@ -14,24 +13,22 @@ public class JwtTokenProvider {
     @Value("${jwt.secret}")
     private String jwtSecret;
 
+    /** HMAC key from the shared secret; must be at least 64 bytes to verify the HS512 tokens issued by user-service. */
     private SecretKey getSigningKey() {
-        // Ensure your secret key in application.properties is at least 32 characters long
         return Keys.hmacShaKeyFor(jwtSecret.getBytes());
     }
 
     public String getUserIdFromToken(String token) {
-        // UPDATE: Changed syntax for JJWT 0.12.3
         return Jwts.parser()
-                .verifyWith(getSigningKey()) // setSigningKey -> verifyWith
+                .verifyWith(getSigningKey())
                 .build()
-                .parseSignedClaims(token)    // parseClaimsJws -> parseSignedClaims
-                .getPayload()                // getBody -> getPayload
+                .parseSignedClaims(token)
+                .getPayload()
                 .getSubject();
     }
 
     public boolean validateToken(String token) {
         try {
-            // UPDATE: Changed syntax for JJWT 0.12.3
             Jwts.parser()
                     .verifyWith(getSigningKey())
                     .build()
