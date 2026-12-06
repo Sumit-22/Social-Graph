@@ -40,6 +40,17 @@ jobs:
           cache: maven
           cache-dependency-path: backend/socialgraph/${{ matrix.service }}/pom.xml
 
+      # Maven Central sometimes rate-limits GitHub runners (HTTP 429), mostly when the cache
+      # misses after a pom.xml change. Download dependencies first and retry with a pause.
+      - name: Download dependencies
+        run: |
+          for i in 1 2 3 4; do
+            mvn -B -ntp -q dependency:go-offline && exit 0
+            echo "::warning::Dependency download failed (attempt $i), retrying in $((i * 30))s"
+            sleep $((i * 30))
+          done
+          echo "::warning::Could not download all dependencies; the build step will try again"
+
       - name: Build & unit test
         run: mvn -B -ntp verify
 
@@ -80,6 +91,12 @@ jobs:
       - name: Package all services
         shell: bash
         run: |
+          # Retry each service up to 3 times in case Maven Central rate-limits the runner (HTTP 429).
           for s in user-service feed-ingestor feed-ranker feed-api; do
-            (cd backend/socialgraph/$s && mvn -B -ntp -DskipTests package)
+            for i in 1 2 3; do
+              (cd backend/socialgraph/$s && mvn -B -ntp -DskipTests package) && break
+              [ $i -eq 3 ] && exit 1
+              echo "::warning::$s build failed (attempt $i), retrying in $((i * 30))s"
+              sleep $((i * 30))
+            done
           done

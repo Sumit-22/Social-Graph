@@ -47,11 +47,11 @@ public ConsumerFactory<String, PostEvent> consumerFactory() {
     public ConcurrentKafkaListenerContainerFactory<String, PostEvent> kafkaListenerContainerFactory() {
         ConcurrentKafkaListenerContainerFactory<String, PostEvent> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
-       factory.setConsumerFactory(consumerFactory());// fix: Specify PostEvent type and consumerFactory cannot be null
-         factory.setCommonErrorHandler(new org.springframework.kafka.listener.DefaultErrorHandler());
+        factory.setConsumerFactory(consumerFactory());
+        factory.setCommonErrorHandler(new org.springframework.kafka.listener.DefaultErrorHandler());
+        // One consumer thread per partition (post-created has 3 partitions).
         factory.setConcurrency(3);
-        // MANUAL required the listener to call acknowledge(), which it never did, so offsets were
-        // never committed and every restart replayed the whole topic. Let the container commit.
+        // The container commits offsets after each processed poll batch.
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.BATCH);
         return factory;
     }

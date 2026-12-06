@@ -1,7 +1,9 @@
 package com.social.user.service;
 
 import com.social.user.graph.FollowNode;
+import com.social.user.dto.FollowerAffinity;
 import com.social.user.repository.FollowRepository;
+import com.social.user.repository.FollowerAffinityRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -10,9 +12,19 @@ import java.util.List;
 @Service
 public class FollowService {
   private final FollowRepository followRepository;
+  private final FollowerAffinityRepository affinityRepository;
 
-  public FollowService(FollowRepository followRepository) {
+  public FollowService(FollowRepository followRepository, FollowerAffinityRepository affinityRepository) {
     this.followRepository = followRepository;
+    this.affinityRepository = affinityRepository;
+  }
+
+  /** Followers of {@code username} with the graph signals feed-ranker uses for affinity. */
+  public List<FollowerAffinity> followersWithAffinity(String username) {
+    if (username == null || username.isBlank()) {
+      throw new IllegalArgumentException("Username cannot be null or empty");
+    }
+    return affinityRepository.findFollowersWithAffinity(username);
   }
 
   @Transactional("neo4jTransactionManager")
@@ -35,6 +47,13 @@ public class FollowService {
       throw new IllegalArgumentException("Username cannot be null or empty");
     }
     return followRepository.findFollowers(username);
+  }
+
+  public long followerCount(String username) {
+    if (username == null || username.isBlank()) {
+      throw new IllegalArgumentException("Username cannot be null or empty");
+    }
+    return followRepository.countFollowers(username);
   }
 
   public List<String> followingOf(String username) {

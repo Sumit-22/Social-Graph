@@ -46,7 +46,8 @@ for _ in $(seq 1 60); do
 done
 
 # ---------------------------------------------------------------- services
-COMMON="--jwt.secret=$SECRET --spring.data.redis.host=localhost --management.tracing.enabled=false --rate-limit.requests-per-minute=100000000"
+export JWT_SECRET="$SECRET"
+COMMON="--management.tracing.enabled=false --rate-limit.requests-per-minute=100000000"
 start() { # service port
   nohup java -Xms256m -Xmx512m -XX:+UseG1GC -jar "$1/target/$1-0.0.1.jar" $COMMON \
     > "$OUT/logs/$1.log" 2>&1 &

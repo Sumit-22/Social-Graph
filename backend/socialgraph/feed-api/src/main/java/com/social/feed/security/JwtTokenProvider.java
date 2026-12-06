@@ -1,12 +1,14 @@
 package com.social.feed.security;
 
-import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import jakarta.annotation.PostConstruct;
+
 import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
 
 @Component
 public class JwtTokenProvider {
@@ -14,24 +16,31 @@ public class JwtTokenProvider {
     @Value("${jwt.secret}")
     private String jwtSecret;
 
+    /** Fail at startup instead of on the first request when JWT_SECRET is missing or too short. */
+    @PostConstruct
+    void validateSecret() {
+        if (jwtSecret == null || jwtSecret.getBytes(StandardCharsets.UTF_8).length < 64) {
+            throw new IllegalStateException(
+                    "JWT_SECRET must be set to at least 64 bytes and be the same for all services");
+        }
+    }
+
+    /** HMAC key from the shared secret; verifies the HS512 tokens issued by user-service. */
     private SecretKey getSigningKey() {
-        // Ensure your secret key in application.properties is at least 32 characters long
-        return Keys.hmacShaKeyFor(jwtSecret.getBytes());
+        return Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
     }
 
     public String getUserIdFromToken(String token) {
-        // UPDATE: Changed syntax for JJWT 0.12.3
         return Jwts.parser()
-                .verifyWith(getSigningKey()) // setSigningKey -> verifyWith
+                .verifyWith(getSigningKey())
                 .build()
-                .parseSignedClaims(token)    // parseClaimsJws -> parseSignedClaims
-                .getPayload()                // getBody -> getPayload
+                .parseSignedClaims(token)
+                .getPayload()
                 .getSubject();
     }
 
     public boolean validateToken(String token) {
         try {
-            // UPDATE: Changed syntax for JJWT 0.12.3
             Jwts.parser()
                     .verifyWith(getSigningKey())
                     .build()

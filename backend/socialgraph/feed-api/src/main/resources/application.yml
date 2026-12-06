@@ -4,12 +4,25 @@ server:
 spring:
   data:
     redis:
-      host: redis
-      port: 6379
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
 
+services:
+  feed-ingestor:
+    url: ${FEED_INGESTOR_URL:http://localhost:8090}
+  user-service:
+    url: ${USER_SERVICE_URL:http://localhost:8080}
+
+# How long a reader's following list is cached in Redis (used to pull posts from big authors).
+feed:
+  following-cache-seconds: ${FEED_FOLLOWING_CACHE_SECONDS:60}
+
+# Shared by all services; required, at least 64 bytes (HS512).
 jwt:
-  secret: your-super-secret-key-change-in-production-min-32-chars-long
-  expiration: 86400000
+  secret: ${JWT_SECRET:}
+
+cors:
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:8080}
 
 rate-limit:
   requests-per-minute: 100

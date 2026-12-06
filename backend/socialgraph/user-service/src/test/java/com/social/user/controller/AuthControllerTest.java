@@ -2,8 +2,8 @@ package com.social.user.controller;
 
 import com.social.user.entity.User;
 import com.social.user.repository.UserRepository;
-import com.social.user.repository.FollowRepository; // Added
-import com.social.user.service.FollowService;       // Added
+import com.social.user.repository.FollowRepository;
+import com.social.user.service.FollowService;
 import com.social.user.security.JwtTokenProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,7 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(AuthController.class)
-@AutoConfigureMockMvc(addFilters = false) // Security filters OFF
+@AutoConfigureMockMvc(addFilters = false)
 @TestPropertySource(properties = {
         "jwt.secret=this-is-a-very-long-secret-key-for-testing-purposes-that-meets-hs512-requirements-of-64-bytes-at-least",
         "jwt.expiration=3600000",
@@ -51,16 +51,15 @@ public class AuthControllerTest {
     @MockBean
     private PasswordEncoder passwordEncoder;
 
-    // 👇 Ye teen (3) Mocks naye errors ko rokne ke liye add kiye hain
+    // Mocked so the web-slice context can start without the follow graph.
     @MockBean
     private FollowService followService;
 
     @MockBean
     private FollowRepository followRepository;
 
-    @MockBean(name = "userController") // UserController ko bhi mock kar diya taaki conflict na ho
+    @MockBean(name = "userController")
     private UserController userController;
-    // 👆
 
     @Test
     public void testRegisterSuccess() throws Exception {
@@ -90,33 +89,22 @@ public class AuthControllerTest {
 
     @Test
     public void testLoginSuccess() throws Exception {
-        // 1. Prepare Data
         User user = new User();
         user.setId("123-uuid");
         user.setUsername("testuser");
-        user.setPassword("encodedPassFromDB"); // Important: Simulate a DB password
+        user.setPassword("encodedPassFromDB");
 
-        // 2. Mock Repository
         when(userRepository.findByUsername("testuser")).thenReturn(Optional.of(user));
-
-        // 3. Mock Password Matching (CRITICAL: Many controllers check this manually)
-        // This ensures if your code calls passwordEncoder.matches(), it returns true
         when(passwordEncoder.matches(any(), any())).thenReturn(true);
 
-        // 4. Mock AuthenticationManager
-        // We create a token with 3 arguments (user, pass, authorities) so isAuthenticated() = true
         Authentication auth = new UsernamePasswordAuthenticationToken(
                 "testuser",
                 "password123",
                 Collections.emptyList()
         );
         when(authenticationManager.authenticate(any())).thenReturn(auth);
-
-        // 5. Mock Token Provider
-        // Using any() twice to avoid the "Expected 2 arguments" error you saw earlier
         when(jwtTokenProvider.generateToken(any(), any())).thenReturn("mocked-jwt-token");
 
-        // 6. Perform Request
         mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"testuser\",\"password\":\"password123\"}"))
