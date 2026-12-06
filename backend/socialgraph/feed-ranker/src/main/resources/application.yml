@@ -19,6 +19,12 @@ services:
   user-service:
     url: ${USER_SERVICE_URL:http://localhost:8080}
 
+# Feed score = post time in hours + affinity-boost-hours * affinity (0..1).
+# Affinity: 0.5 for a mutual follow + up to 0.5 for accounts both follow (full at the saturation count).
+ranking:
+  affinity-boost-hours: ${RANKING_AFFINITY_BOOST_HOURS:12}
+  shared-following-saturation: ${RANKING_SHARED_FOLLOWING_SATURATION:10}
+
 logging:
   level:
     org.springframework.kafka: info

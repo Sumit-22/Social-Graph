@@ -1,5 +1,6 @@
 package com.social.user.controller;
 
+import com.social.user.dto.FollowerAffinity;
 import com.social.user.entity.User;
 import com.social.user.repository.UserRepository;
 import com.social.user.service.FollowService;
@@ -43,6 +44,12 @@ public class UserController {
   @GetMapping("/{username}/followers")
   public ResponseEntity<List<String>> followers(@PathVariable String username) {
     return ResponseEntity.ok(followService.followersOf(username));
+  }
+
+  /** Followers plus affinity signals (mutual follow, shared following); used by feed-ranker. */
+  @GetMapping("/{username}/followers/affinity")
+  public ResponseEntity<List<FollowerAffinity>> followersWithAffinity(@PathVariable String username) {
+    return ResponseEntity.ok(followService.followersWithAffinity(username));
   }
 
   @GetMapping("/{username}/following")

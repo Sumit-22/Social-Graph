@@ -157,6 +157,10 @@ Redis mein seedha dekhna ho:
 docker compose exec redis redis-cli zrange feed:bob 0 -1 withscores
 ```
 
+Score = post ka time (hours mein) + affinity boost (max 12 hours). Agar alice bhi bob ko follow karti hai
+(mutual follow) ya dono same logon ko follow karte hain, to alice ki posts bob ki feed mein upar aayengi.
+Dekhna ho: `curl localhost:8080/users/alice/followers/affinity`
+
 ---
 
 ## Step 6: Useful UIs

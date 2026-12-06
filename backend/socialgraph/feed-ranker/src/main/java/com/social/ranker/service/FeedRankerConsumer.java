@@ -1,6 +1,7 @@
 package com.social.ranker.service;
 
 import com.social.ranker.kafka.PostEvent;
+import com.social.ranker.model.FollowerAffinity;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
 import org.slf4j.Logger;
@@ -19,6 +20,7 @@ import org.springframework.web.client.RestTemplate;
 import org.springframework.web.client.RestClientException;
 import org.springframework.retry.annotation.Backoff;
 
+import java.util.Arrays;
 import java.util.List;
 
 @Service
@@ -28,16 +30,19 @@ public class FeedRankerConsumer {
     private final StringRedisTemplate redis;
     private final RestTemplate rest;
     private final String userServiceUrl;
+    private final FeedScorer scorer;
 
     @Autowired
     @Lazy
     private FeedRankerConsumer self;
 
     public FeedRankerConsumer(StringRedisTemplate redis, RestTemplate rest,
-                              @Value("${services.user-service.url:http://localhost:8080}") String userServiceUrl) {
+                              @Value("${services.user-service.url:http://localhost:8080}") String userServiceUrl,
+                              FeedScorer scorer) {
         this.redis = redis;
         this.rest = rest;
         this.userServiceUrl = userServiceUrl;
+        this.scorer = scorer;
     }
 
     // Up to 3 attempts (1s, then 2s backoff) via retry topics; after that the event goes to post-created-dlt.
@@ -61,18 +66,16 @@ public class FeedRankerConsumer {
     @CircuitBreaker(name = "user-service", fallbackMethod = "fallbackGetFollowers")
     @Retry(name = "user-service")
     public void processPostEvent(PostEvent evt) {
-        List<?> followers = fetchFollowers(evt.getAuthorId());
+        List<FollowerAffinity> followers = fetchFollowers(evt.getAuthorId());
 
-        if (followers == null || followers.isEmpty()) {
+        if (followers.isEmpty()) {
             logger.warn("No followers found for author: {}", evt.getAuthorId());
             return;
         }
 
-        double base = computeRecencyScore(evt.getTimestamp());
-        double affinity = 0.5;
-        double score = 0.6 * affinity + 0.4 * base;
         String postId = String.valueOf(evt.getPostId());
 
+        // Each follower gets their own score (post time + affinity boost).
         // Pipeline the whole fan-out: 2 commands per follower in one network round-trip
         // instead of 2 blocking round-trips per follower.
         try {
@@ -80,8 +83,9 @@ public class FeedRankerConsumer {
                 @Override
                 @SuppressWarnings("unchecked")
                 public Object execute(org.springframework.data.redis.core.RedisOperations ops) {
-                    for (Object obj : followers) {
-                        String key = "feed:" + obj;
+                    for (FollowerAffinity f : followers) {
+                        String key = "feed:" + f.username();
+                        double score = scorer.score(evt.getTimestamp(), scorer.affinity(f));
                         ops.opsForZSet().add(key, postId, score);
                         ops.opsForZSet().removeRange(key, 0, -101);
                     }
@@ -95,11 +99,12 @@ public class FeedRankerConsumer {
         }
     }
 
-    private List<?> fetchFollowers(String authorId) {
-        String followersUrl = userServiceUrl + "/users/" + authorId + "/followers";
+    private List<FollowerAffinity> fetchFollowers(String authorId) {
+        String followersUrl = userServiceUrl + "/users/" + authorId + "/followers/affinity";
         try {
             logger.info("Fetching followers for author: {}", authorId);
-            return rest.getForObject(followersUrl, List.class);
+            FollowerAffinity[] followers = rest.getForObject(followersUrl, FollowerAffinity[].class);
+            return followers == null ? List.of() : Arrays.asList(followers);
         } catch (RestClientException e) {
             logger.error("Failed to fetch followers for author: {}", authorId, e);
             throw e;
@@ -108,11 +113,5 @@ public class FeedRankerConsumer {
 
     public void fallbackGetFollowers(PostEvent evt, Exception e) {
         logger.warn("Circuit breaker fallback for author: {}", evt.getAuthorId());
-    }
-
-    private double computeRecencyScore(long ts) {
-        long now = System.currentTimeMillis();
-        double day = 1000.0 * 60 * 60 * 24;
-        return Math.max(0.0, 1.0 - ((now - ts) / day));
     }
 }
