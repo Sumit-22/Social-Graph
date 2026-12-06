@@ -1,5 +1,6 @@
 package com.social.feed.controller;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -13,10 +14,13 @@ public class FeedController {
 
   private final StringRedisTemplate redis;
   private final RestTemplate rest;
+  private final String feedIngestorUrl;
 
-  public FeedController(StringRedisTemplate redis, RestTemplate rest) {
+  public FeedController(StringRedisTemplate redis, RestTemplate rest,
+                        @Value("${services.feed-ingestor.url:http://localhost:8090}") String feedIngestorUrl) {
     this.redis = redis;
     this.rest = rest;
+    this.feedIngestorUrl = feedIngestorUrl;
   }
 
   @GetMapping
@@ -38,7 +42,7 @@ public class FeedController {
     Map<String, Map<String, Object>> byId = new HashMap<>();
     try {
       Map<?, ?>[] posts = rest.getForObject(
-          "http://localhost:8090/post/batch?ids=" + String.join(",", ids), Map[].class);
+          feedIngestorUrl + "/post/batch?ids=" + String.join(",", ids), Map[].class);
       if (posts != null) {
         for (Map<?, ?> p : posts) {
           @SuppressWarnings("unchecked")

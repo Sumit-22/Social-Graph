@@ -143,15 +143,30 @@ docker compose up -d zookeeper kafka redis postgres neo4j
 # 2. Build
 for s in user-service feed-ingestor feed-ranker feed-api; do (cd $s && mvn -q -DskipTests package); done
 
-# 3. Start the services (all four must share one JWT secret, at least 64 characters)
-export JWT_SECRET=change-me-to-a-random-string-of-at-least-64-characters-for-hs512-signing!!
-export SPRING_DATA_REDIS_HOST=localhost
+# 3. Start the services (one shared JWT secret, at least 64 bytes; services refuse to start without it)
+export JWT_SECRET=$(openssl rand -base64 64 | tr -d '\n')
 for s in user-service feed-ingestor feed-ranker feed-api; do
   java -jar $s/target/$s-0.0.1.jar &
 done
 ```
 
 Or run the full benchmark end to end: `bash load-tests/simple/run-benchmark.sh`.
+
+### Configuration
+
+All settings come from environment variables; see [`backend/socialgraph/.env.example`](backend/socialgraph/.env.example).
+Only `JWT_SECRET` is required. The rest default to the local Docker setup above.
+
+| Variable | Used by | Default |
+|---|---|---|
+| `JWT_SECRET` | user-service, feed-ingestor, feed-api | **required**, ≥ 64 bytes |
+| `POSTGRES_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | user-service, feed-ingestor | `jdbc:postgresql://localhost:5432/socialdb`, `pguser`, `pgpass` |
+| `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` | user-service | `bolt://localhost:7687`, `neo4j`, `neo4jpass` |
+| `KAFKA_BOOTSTRAP_SERVERS` | feed-ingestor, feed-ranker | `localhost:9092` |
+| `REDIS_HOST`, `REDIS_PORT` | feed-ranker, feed-api | `localhost`, `6379` |
+| `USER_SERVICE_URL` | feed-ranker | `http://localhost:8080` |
+| `FEED_INGESTOR_URL` | feed-api | `http://localhost:8090` |
+| `CORS_ALLOWED_ORIGINS` | user-service, feed-ingestor, feed-api | `http://localhost:3000,http://localhost:8080` |
 
 ### API
 
@@ -172,7 +187,7 @@ Swagger UI: `http://localhost:8080/swagger-ui.html` (user-service), `http://loca
 
 - [ ] **Affinity score** is a constant; replace it with a real per-follower signal (interactions).
 - [ ] **Celebrity problem:** fan-out-on-write costs O(followers) per post. Plan: hybrid fan-out (pull-on-read for authors above a follower threshold).
-- [ ] **Configuration:** service URLs are hardcoded to `localhost` and JWT secrets live in `application.yml`; move them to environment variables.
+- [x] **Configuration:** service URLs, credentials and the JWT secret come from environment variables; one shared secret, checked at startup.
 - [ ] **Service-to-service auth:** internal read endpoints are open; replace with a service token or mTLS.
 - [ ] **Rate limiter** keys on client IP or the `X-User-Id` header, which a client can set; key it on the JWT subject instead.
 - [ ] **Feed access:** feed-api checks that the caller is authenticated, but not that `userId` is the caller.

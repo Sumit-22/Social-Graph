@@ -30,11 +30,11 @@ bash scripts/startup.sh
 bash scripts/health-check.sh
 ```
 
-Then start the services with a shared JWT secret and the Redis host override:
+Then start the services with one shared JWT secret (required, at least 64 bytes). Every other setting
+defaults to this Docker setup; see `.env.example` for the full list.
 
 ```bash
-export JWT_SECRET=change-me-to-a-random-string-of-at-least-64-characters-for-hs512-signing!!
-export SPRING_DATA_REDIS_HOST=localhost
+export JWT_SECRET=$(openssl rand -base64 64 | tr -d '\n')
 for s in user-service feed-ingestor feed-ranker feed-api; do
   java -jar $s/target/$s-0.0.1.jar &
 done
@@ -75,7 +75,7 @@ docker ps --format '{{.Names}} {{.Ports}}'   # find the container
 # Windows: netstat -ano | findstr :5432      macOS/Linux: lsof -i :5432
 ```
 Stop the other one, or remap the port in `docker-compose.yml` (e.g. `"5440:5432"`) and set
-`SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5440/socialdb` for user-service and feed-ingestor.
+`POSTGRES_URL=jdbc:postgresql://127.0.0.1:5440/socialdb` for user-service and feed-ingestor.
 
 ### `FATAL: invalid value for parameter "TimeZone": "Asia/Calcutta"`
 The JVM's default zone ID is rejected by the postgres:15 image. Run Java with `-Duser.timezone=Asia/Kolkata`

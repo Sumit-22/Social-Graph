@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
@@ -26,14 +27,17 @@ public class FeedRankerConsumer {
     private static final Logger logger = LoggerFactory.getLogger(FeedRankerConsumer.class);
     private final StringRedisTemplate redis;
     private final RestTemplate rest;
+    private final String userServiceUrl;
 
     @Autowired
     @Lazy
     private FeedRankerConsumer self;
 
-    public FeedRankerConsumer(StringRedisTemplate redis, RestTemplate rest) {
+    public FeedRankerConsumer(StringRedisTemplate redis, RestTemplate rest,
+                              @Value("${services.user-service.url:http://localhost:8080}") String userServiceUrl) {
         this.redis = redis;
         this.rest = rest;
+        this.userServiceUrl = userServiceUrl;
     }
 
     // Up to 3 attempts (1s, then 2s backoff) via retry topics; after that the event goes to post-created-dlt.
@@ -92,7 +96,7 @@ public class FeedRankerConsumer {
     }
 
     private List<?> fetchFollowers(String authorId) {
-        String followersUrl = "http://localhost:8080/users/" + authorId + "/followers";
+        String followersUrl = userServiceUrl + "/users/" + authorId + "/followers";
         try {
             logger.info("Fetching followers for author: {}", authorId);
             return rest.getForObject(followersUrl, List.class);

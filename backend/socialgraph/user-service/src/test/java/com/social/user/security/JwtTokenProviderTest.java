@@ -51,4 +51,18 @@ public class JwtTokenProviderTest {
         assertNotNull(refreshToken);
         assertTrue(jwtTokenProvider.validateToken(refreshToken));
     }
+
+    @Test
+    public void testMissingOrShortSecretFailsFast() {
+        ReflectionTestUtils.setField(jwtTokenProvider, "jwtSecret", "");
+        assertThrows(IllegalStateException.class, jwtTokenProvider::validateSecret);
+
+        ReflectionTestUtils.setField(jwtTokenProvider, "jwtSecret", "too-short-for-hs512");
+        assertThrows(IllegalStateException.class, jwtTokenProvider::validateSecret);
+    }
+
+    @Test
+    public void testLongEnoughSecretPassesValidation() {
+        assertDoesNotThrow(jwtTokenProvider::validateSecret);
+    }
 }

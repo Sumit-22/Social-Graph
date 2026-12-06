@@ -15,10 +15,12 @@ Four Spring Boot services plus the infrastructure they need:
 docker compose up -d zookeeper kafka redis postgres neo4j
 for s in user-service feed-ingestor feed-ranker feed-api; do (cd $s && mvn -q -DskipTests package); done
 
-export JWT_SECRET=change-me-to-a-random-string-of-at-least-64-characters-for-hs512-signing!!
-export SPRING_DATA_REDIS_HOST=localhost
+export JWT_SECRET=$(openssl rand -base64 64 | tr -d '\n')   # required, shared by all services
 for s in user-service feed-ingestor feed-ranker feed-api; do java -jar $s/target/$s-0.0.1.jar & done
 ```
+
+All other settings (database, Kafka, Redis, service URLs, CORS) default to the Docker setup and can be
+overridden with the environment variables in [.env.example](.env.example).
 
 Flow: register → `POST /users/{follower}/follow/{author}` → `POST /post/create` → `GET /feed?userId={follower}`.
 

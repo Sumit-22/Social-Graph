@@ -62,25 +62,25 @@ for s in user-service feed-ingestor feed-ranker feed-api; do (cd $s && mvn -q -D
 
 ## Step 4: Services start karo
 
-### Ek zaroori baat: shared settings
+### Ek zaroori baat: JWT_SECRET
 
-Abhi har service ki `application.yml` mein **alag JWT secret** hai, aur feed-api Redis ko `redis` hostname se dhoondhta hai
-(jo sirf Docker network ke andar chalta hai). Isliye har terminal mein ye 2 environment variables set karo.
-Spring Boot inhe automatically `jwt.secret` aur `spring.data.redis.host` pe map kar deta hai.
+Saari settings environment variables se aati hain (list: `backend/socialgraph/.env.example`).
+Local Docker setup ke liye sirf **ek** variable zaroori hai: `JWT_SECRET`. Teeno services (user-service,
+feed-ingestor, feed-api) isi ek secret se token sign/verify karti hain, isliye har terminal mein **same** value set karo.
+Ye set nahi hai to service start hi nahi hogi.
 
 **Mac/Linux (bash):**
 ```bash
 export JWT_SECRET=change-me-to-a-random-string-of-at-least-64-characters-for-hs512-signing!!
-export SPRING_DATA_REDIS_HOST=localhost
 ```
 
 **Windows (PowerShell):**
 ```powershell
 $env:JWT_SECRET = "change-me-to-a-random-string-of-at-least-64-characters-for-hs512-signing!!"
-$env:SPRING_DATA_REDIS_HOST = "localhost"
 ```
 
-> Secret kam se kam **64 characters** ka hona chahiye (user-service HS512 se sign karta hai).
+> Secret kam se kam **64 bytes** ka hona chahiye (HS512). Asli deployment mein random value use karo:
+> `openssl rand -base64 64`.
 
 ### 4 terminals, har ek mein ek service
 
@@ -211,16 +211,19 @@ Ya ek baar `JAVA_TOOL_OPTIONS=-Duser.timezone=Asia/Kolkata` set kar do.
 Koi aur Postgres (local install ya doosra container) 5432 pe hai. Ya to use band karo, ya compose mein port badlo
 (`"5440:5432"`) aur services ko batao:
 ```bash
-export SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5440/socialdb
+export POSTGRES_URL=jdbc:postgresql://127.0.0.1:5440/socialdb
 ```
 
+### Service start hote hi `JWT_SECRET must be set to at least 64 bytes` error
+Us terminal mein `JWT_SECRET` set nahi hai ya 64 bytes se chhota hai. Step 4 dekho.
+
 ### Login kaam karta hai par feed-ingestor / feed-api `403` deta hai
-Services ka JWT secret alag hai. Step 4 wala `JWT_SECRET` **har** terminal mein set hona chahiye.
+Terminals mein `JWT_SECRET` ki value alag-alag hai. Har terminal mein **same** value set karo.
 
 ### Feed khaali `[]` aati hai
 - Follow sahi direction mein kiya? `/users/{follower}/follow/{author}`.
 - feed-ranker chal raha hai? Uske log mein `Processing post event` dikhna chahiye.
-- feed-api ko `SPRING_DATA_REDIS_HOST=localhost` mila?
+- Redis kisi aur host pe hai? To feed-ranker aur feed-api dono ko `REDIS_HOST` do.
 
 ### user-service `429 Too Many Requests`
 Rate limit 100 requests/minute per client hai. Testing ke liye badhao:
