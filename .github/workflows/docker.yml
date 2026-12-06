@@ -1,0 +1,56 @@
+name: Docker Images
+
+on:
+  push:
+    branches: [main, "release_*"]
+    paths: ["backend/**", ".github/workflows/docker.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["backend/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    name: image ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [user-service, feed-ingestor, feed-ranker, feed-api]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image name
+        id: meta
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/socialgraph-${{ matrix.service }}" >> "$GITHUB_OUTPUT"
+
+      # Builds on every branch and PR; pushes to GHCR only from main.
+      - name: Build (and push on main)
+        uses: docker/build-push-action@v6
+        with:
+          context: backend/socialgraph/${{ matrix.service }}
+          push: ${{ github.ref == 'refs/heads/main' }}
+          tags: |
+            ${{ steps.meta.outputs.name }}:latest
+            ${{ steps.meta.outputs.name }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
