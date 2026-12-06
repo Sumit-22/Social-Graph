@@ -15,7 +15,7 @@ public class FollowService {
     this.followRepository = followRepository;
   }
 
-  @Transactional
+  @Transactional("neo4jTransactionManager")
   public FollowNode follow(String from, String to) {
     if (from == null || from.isBlank() || to == null || to.isBlank()) {
       throw new IllegalArgumentException("Username cannot be null or empty");

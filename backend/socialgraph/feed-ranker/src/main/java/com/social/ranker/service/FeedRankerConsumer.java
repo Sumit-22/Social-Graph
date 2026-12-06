@@ -66,20 +66,29 @@ public class FeedRankerConsumer {
         }
 
         double base = computeRecencyScore(evt.getTimestamp());
-        for (Object obj : followers) {
-            try {
-                String follower = String.valueOf(obj);
-                double affinity = 0.5;
-                double score = 0.6 * affinity + 0.4 * base;
-                String key = "feed:" + follower;
+        double affinity = 0.5;
+        double score = 0.6 * affinity + 0.4 * base;
+        String postId = String.valueOf(evt.getPostId());
 
-                redis.opsForZSet().add(key, String.valueOf(evt.getPostId()), score);
-                redis.opsForZSet().removeRange(key, 0, -101);
-
-                logger.debug("Added post {} to feed of user {}", evt.getPostId(), follower);
-            } catch (Exception e) {
-                logger.error("Error adding post to follower feed", e);
-            }
+        // Pipeline the whole fan-out: 2 commands per follower in one network round-trip
+        // instead of 2 blocking round-trips per follower.
+        try {
+            redis.executePipelined(new org.springframework.data.redis.core.SessionCallback<Object>() {
+                @Override
+                @SuppressWarnings("unchecked")
+                public Object execute(org.springframework.data.redis.core.RedisOperations ops) {
+                    for (Object obj : followers) {
+                        String key = "feed:" + obj;
+                        ops.opsForZSet().add(key, postId, score);
+                        ops.opsForZSet().removeRange(key, 0, -101);
+                    }
+                    return null;
+                }
+            });
+            logger.debug("Fanned out post {} to {} followers", postId, followers.size());
+        } catch (Exception e) {
+            logger.error("Error fanning out post {} to follower feeds", postId, e);
+            throw e;
         }
     }
 

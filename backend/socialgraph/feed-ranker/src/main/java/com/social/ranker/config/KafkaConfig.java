@@ -50,7 +50,9 @@ public ConsumerFactory<String, PostEvent> consumerFactory() {
        factory.setConsumerFactory(consumerFactory());// fix: Specify PostEvent type and consumerFactory cannot be null
          factory.setCommonErrorHandler(new org.springframework.kafka.listener.DefaultErrorHandler());
         factory.setConcurrency(3);
-        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL);
+        // MANUAL required the listener to call acknowledge(), which it never did, so offsets were
+        // never committed and every restart replayed the whole topic. Let the container commit.
+        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.BATCH);
         return factory;
     }
 }

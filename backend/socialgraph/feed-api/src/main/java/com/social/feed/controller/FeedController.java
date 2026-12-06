@@ -34,20 +34,27 @@ public class FeedController {
       return ResponseEntity.ok(Collections.emptyList());
     }
 
-    List<Map<String, Object>> out = new ArrayList<>();
-    for (String id : ids) {
-      try {
-        Map<?, ?> post = rest.getForObject("http://localhost:8090/post/" + id, Map.class);
-        if (post != null) {
+    // One batched call instead of one HTTP round-trip (and one SQL query) per post.
+    Map<String, Map<String, Object>> byId = new HashMap<>();
+    try {
+      Map<?, ?>[] posts = rest.getForObject(
+          "http://localhost:8090/post/batch?ids=" + String.join(",", ids), Map[].class);
+      if (posts != null) {
+        for (Map<?, ?> p : posts) {
           @SuppressWarnings("unchecked")
-          Map<String, Object> asMap = new LinkedHashMap<>((Map<String, Object>) post);
-          out.add(asMap);
-        } else {
-          out.add(Map.of("postId", id));
+          Map<String, Object> asMap = new LinkedHashMap<>((Map<String, Object>) p);
+          byId.put(String.valueOf(asMap.get("id")), asMap);
         }
-      } catch (Exception ex) {
-        out.add(Map.of("postId", id));
       }
+    } catch (Exception ex) {
+      // degrade gracefully: return ids only
+    }
+
+    // Keep the ranked order from the Redis ZSET.
+    List<Map<String, Object>> out = new ArrayList<>(ids.size());
+    for (String id : ids) {
+      Map<String, Object> post = byId.get(id);
+      out.add(post != null ? post : Map.of("postId", id));
     }
     return ResponseEntity.ok(out);
   }
